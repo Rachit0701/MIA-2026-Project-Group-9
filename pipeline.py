@@ -4,6 +4,7 @@ The pipeline is used for brain tissue segmentation using a decision forest class
 """
 import argparse
 import datetime
+import json
 import os
 import sys
 import timeit
@@ -13,16 +14,19 @@ import SimpleITK as sitk
 import sklearn.ensemble as sk_ensemble
 import numpy as np
 import pymia.data.conversion as conversion
+import pymia.evaluation.metric as pymia_metric
 import pymia.evaluation.writer as writer
 
 try:
     import mialab.data.structure as structure
+    import mialab.filtering.postprocessing as postp
     import mialab.utilities.file_access_utilities as futil
     import mialab.utilities.pipeline_utilities as putil
 except ImportError:
     # Append the MIALab root directory to Python path
     sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[0]), '..'))
     import mialab.data.structure as structure
+    import mialab.filtering.postprocessing as postp
     import mialab.utilities.file_access_utilities as futil
     import mialab.utilities.pipeline_utilities as putil
 
@@ -34,6 +38,14 @@ LOADING_KEYS = [structure.BrainImageTypes.T1w,
 
 PREDICTION_CHUNK_SIZE = 250_000
 COMPONENT_MIN_VOLUME_MM3 = 25.0
+COMPONENT_CANDIDATE_VOLUMES_MM3 = (0.0, 10.0, 25.0, 50.0)
+TISSUE_LABELS = {
+    1: 'WhiteMatter',
+    2: 'GreyMatter',
+    3: 'Hippocampus',
+    4: 'Amygdala',
+    5: 'Thalamus',
+}
 
 
 def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_dir: str):
@@ -67,6 +79,9 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
                           'coordinates_feature': True,
                           'intensity_feature': True,
                           'gradient_intensity_feature': True}
+
+    tissue_cutoffs, validation_subject_ids, validation_baseline, validation_selected = \
+        _select_tissue_component_cutoffs(crawler.data, pre_process_params)
 
     # load images for training and pre-process
     images = putil.pre_process_batch(crawler.data, pre_process_params, multi_process=False)
@@ -144,6 +159,16 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
             component_result,
             os.path.join(result_dir, img.id_ + '_SEG-PP-components-25mm3.mha'), True)
 
+        tissue_component_result = postp.remove_small_components_by_label(baseline, tissue_cutoffs)
+        tissue_component_id = img.id_ + '-PP-components-tissue-specific'
+        evaluator.evaluate(
+            tissue_component_result,
+            img.images[structure.BrainImageTypes.GroundTruth],
+            tissue_component_id)
+        sitk.WriteImage(
+            tissue_component_result,
+            os.path.join(result_dir, img.id_ + '_SEG-PP-components-tissue-specific.mha'), True)
+
         if dense_crf_available:
             post_process_params = {'crf_post': True}
             start_time = timeit.default_timer()
@@ -159,10 +184,26 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
                 os.path.join(result_dir, img.id_ + '_SEG-PP-pydensecrf.mha'), True)
             del dense_crf_result
 
-        del baseline, component_result
+        del baseline, component_result, tissue_component_result
         del img, image_prediction, image_probabilities
 
     _report_postprocessing_comparison(evaluator.results, test_subject_ids, dense_crf_available)
+    _report_tissue_specific_comparison(evaluator.results, test_subject_ids, tissue_cutoffs)
+    cutoff_file = os.path.join(result_dir, 'tissue_component_cutoffs.json')
+    with open(cutoff_file, 'w', encoding='utf-8') as output:
+        json.dump({
+            'validation_subjects': validation_subject_ids,
+            'candidate_cutoffs_mm3': COMPONENT_CANDIDATE_VOLUMES_MM3,
+            'cutoffs_mm3': {
+                '{} ({})'.format(label_value, TISSUE_LABELS[label_value]): cutoff
+                for label_value, cutoff in tissue_cutoffs.items()
+            },
+            'validation_baseline': validation_baseline,
+            'validation_selected': validation_selected,
+            'validation_gate_passed': _passes_postprocessing_gate(
+                validation_baseline, validation_selected, tuple(TISSUE_LABELS.values())),
+        }, output, indent=2)
+    print('Selected tissue cutoffs saved to {}'.format(cutoff_file))
 
     # use two writers to report the results
     os.makedirs(result_dir, exist_ok=True)  # generate result directory, if it does not exists
@@ -239,6 +280,186 @@ def _passes_postprocessing_gate(baseline, candidate, labels):
         candidate[label]['DICE'] >= baseline[label]['DICE'] - 0.005
         for label in labels)
     return hd95_improved and dice_guardrail
+
+
+def _evaluate_tissue_cutoffs(validation_cases, cutoffs):
+    """Return mean Dice and HD95 for a cutoff map on cached validation cases."""
+    evaluator = putil.init_evaluator()
+    for subject_id, baseline_segmentation, ground_truth in validation_cases:
+        segmentation = postp.remove_small_components_by_label(baseline_segmentation, cutoffs)
+        evaluator.evaluate(segmentation, ground_truth, subject_id)
+
+    collected = {label: {'DICE': [], 'HDRFDST': []} for label in TISSUE_LABELS.values()}
+    for result in evaluator.results:
+        if result.label not in collected or result.metric not in collected[result.label]:
+            raise ValueError('Unexpected validation metric: {}'.format(result))
+        collected[result.label][result.metric].append(float(result.value))
+
+    return {
+        label: {
+            metric: float(np.mean(values))
+            for metric, values in label_metrics.items()
+        }
+        for label, label_metrics in collected.items()
+    }
+
+
+def _evaluate_tissue_cutoff_candidate(validation_cases, cutoffs, target_label):
+    """Score one cutoff candidate with all-tissue Dice and target-tissue HD95."""
+    dice_values = {label: [] for label in TISSUE_LABELS.values()}
+    hd95_values = []
+    distance_metric = pymia_metric.HausdorffDistance(percentile=95)
+
+    for _, baseline_segmentation, ground_truth in validation_cases:
+        segmentation = postp.remove_small_components_by_label(baseline_segmentation, cutoffs)
+        prediction_array = sitk.GetArrayFromImage(segmentation)
+        reference_array = sitk.GetArrayFromImage(ground_truth)
+        for label_value, label_name in TISSUE_LABELS.items():
+            prediction_mask = (prediction_array == label_value).astype(np.uint8)
+            reference_mask = (reference_array == label_value).astype(np.uint8)
+            confusion_matrix = pymia_metric.ConfusionMatrix(prediction_mask, reference_mask)
+            dice_metric = pymia_metric.DiceCoefficient()
+            dice_metric.confusion_matrix = confusion_matrix
+            dice_values[label_name].append(float(dice_metric.calculate()))
+
+            if label_value == target_label:
+                distance_metric.distances = pymia_metric.Distances(
+                    prediction_mask, reference_mask, segmentation.GetSpacing()[::-1])
+                hd95_values.append(float(distance_metric.calculate()))
+
+    mean_dice = {
+        label: float(np.mean(values))
+        for label, values in dice_values.items()
+    }
+    return mean_dice, float(np.mean(hd95_values))
+
+
+def _select_tissue_component_cutoffs(training_data, pre_process_params):
+    """Select per-tissue volume cutoffs on a deterministic training validation split."""
+    subject_ids = sorted(training_data)
+    validation_count = 5
+    if len(subject_ids) <= validation_count:
+        raise ValueError('At least {} training subjects plus one fit subject are required'.format(
+            validation_count))
+
+    permutation = np.random.RandomState(42).permutation(len(subject_ids))
+    validation_subject_ids = sorted(subject_ids[index] for index in permutation[:validation_count])
+    model_training_ids = [subject_id for subject_id in subject_ids
+                          if subject_id not in validation_subject_ids]
+    print('-' * 5, 'Selecting tissue-specific component cutoffs...')
+    print('Validation subjects:', ', '.join(validation_subject_ids))
+
+    model_training_data = {
+        subject_id: dict(training_data[subject_id])
+        for subject_id in model_training_ids
+    }
+    training_images = putil.pre_process_batch(
+        model_training_data, pre_process_params, multi_process=False)
+    feature_count = training_images[0].feature_matrix[0].shape[1]
+    training_features = np.concatenate([image.feature_matrix[0] for image in training_images])
+    training_labels = np.concatenate([image.feature_matrix[1] for image in training_images]).squeeze()
+    validation_forest = sk_ensemble.RandomForestClassifier(
+        max_features=feature_count, n_estimators=10, max_depth=20, random_state=42)
+    validation_forest.fit(training_features, training_labels)
+    del training_images, training_features, training_labels
+
+    validation_params = dict(pre_process_params)
+    validation_params['training'] = False
+    validation_cases = []
+    for subject_id in validation_subject_ids:
+        paths = {subject_id: dict(training_data[subject_id])}
+        image = putil.pre_process_batch(paths, validation_params, multi_process=False)[0]
+        predictions, probabilities = _predict_in_chunks(
+            validation_forest, image.feature_matrix[0])
+        image.feature_matrix = None
+        image_prediction = conversion.NumpySimpleITKImageBridge.convert(
+            predictions, image.image_properties)
+        image_probabilities = conversion.NumpySimpleITKImageBridge.convert(
+            probabilities, image.image_properties)
+        baseline_segmentation = postp.simple_crf_segmentation(
+            image_probabilities, image_prediction)
+        validation_cases.append((
+            subject_id,
+            baseline_segmentation,
+            image.images[structure.BrainImageTypes.GroundTruth],
+        ))
+        del predictions, probabilities, image_prediction, image_probabilities, image
+    del validation_forest
+
+    cutoffs = {label_value: 0.0 for label_value in TISSUE_LABELS}
+    baseline_metrics = _evaluate_tissue_cutoffs(validation_cases, cutoffs)
+
+    for label_value, label_name in TISSUE_LABELS.items():
+        best_cutoff = 0.0
+        best_hd95 = baseline_metrics[label_name]['HDRFDST']
+        for candidate_cutoff in COMPONENT_CANDIDATE_VOLUMES_MM3:
+            candidate_cutoffs = dict(cutoffs)
+            candidate_cutoffs[label_value] = candidate_cutoff
+            candidate_dice, candidate_hd95 = _evaluate_tissue_cutoff_candidate(
+                validation_cases, candidate_cutoffs, label_value)
+            dice_guardrail = all(
+                candidate_dice[label] >= baseline_metrics[label]['DICE'] - 0.005
+                for label in TISSUE_LABELS.values())
+            if not dice_guardrail:
+                continue
+            improves = candidate_hd95 < best_hd95 - 1e-9
+            conservative_tie = (
+                abs(candidate_hd95 - best_hd95) <= 1e-9
+                and candidate_cutoff < best_cutoff)
+            if improves or conservative_tie:
+                best_cutoff = candidate_cutoff
+                best_hd95 = candidate_hd95
+        cutoffs[label_value] = best_cutoff
+
+    current_metrics = _evaluate_tissue_cutoffs(validation_cases, cutoffs)
+
+    validation_passed = _passes_postprocessing_gate(
+        baseline_metrics, current_metrics, tuple(TISSUE_LABELS.values()))
+    print('Selected validation cutoffs (mm^3):')
+    for label_value, label_name in TISSUE_LABELS.items():
+        print('  {}: {}'.format(label_name, cutoffs[label_value]))
+    print('Validation evaluation gate:', 'PASS' if validation_passed else 'FAIL')
+    return cutoffs, validation_subject_ids, baseline_metrics, current_metrics
+
+
+def _report_tissue_specific_comparison(results, subject_ids, cutoffs):
+    """Report the frozen per-tissue cutoff arm against the simplified-CRF baseline."""
+    result_by_key = {}
+    for result in results:
+        key = (result.id_, result.label, result.metric)
+        if key in result_by_key:
+            raise ValueError('Duplicate evaluation result: {}'.format(key))
+        result_by_key[key] = float(result.value)
+
+    baseline = {}
+    candidate = {}
+    for label_value, label in TISSUE_LABELS.items():
+        baseline[label] = {}
+        candidate[label] = {}
+        for metric in ('DICE', 'HDRFDST'):
+            baseline_values = []
+            candidate_values = []
+            for subject_id in subject_ids:
+                baseline_key = (subject_id + '-PP', label, metric)
+                candidate_key = (
+                    subject_id + '-PP-components-tissue-specific', label, metric)
+                if baseline_key not in result_by_key or candidate_key not in result_by_key:
+                    raise ValueError('Missing comparison result for {}'.format(label))
+                baseline_values.append(result_by_key[baseline_key])
+                candidate_values.append(result_by_key[candidate_key])
+            baseline[label][metric] = float(np.mean(baseline_values))
+            candidate[label][metric] = float(np.mean(candidate_values))
+
+        print('{} cutoff={} mm^3: Dice {:.4f} ({:+.4f}), HD95 {:.4f} ({:+.4f})'.format(
+            label, cutoffs[label_value],
+            candidate[label]['DICE'],
+            candidate[label]['DICE'] - baseline[label]['DICE'],
+            candidate[label]['HDRFDST'],
+            candidate[label]['HDRFDST'] - baseline[label]['HDRFDST']))
+
+    passed = _passes_postprocessing_gate(
+        baseline, candidate, tuple(TISSUE_LABELS.values()))
+    print('Tissue-specific component-removal evaluation gate:', 'PASS' if passed else 'FAIL')
 
 
 def _report_postprocessing_comparison(results, subject_ids, dense_crf_available):

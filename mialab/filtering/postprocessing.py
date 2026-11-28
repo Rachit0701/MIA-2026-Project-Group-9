@@ -4,6 +4,7 @@ Image post-processing aims to alter images such that they depict a desired repre
 """
 import math
 import warnings
+from collections.abc import Mapping
 
 import numpy as np
 import pymia.filtering.filter as pymia_fltr
@@ -77,6 +78,53 @@ def remove_small_components(segmentation: sitk.Image, min_volume_mm3: float = 25
         if component_count == 0:
             continue
 
+        sizes = np.bincount(components.ravel(), minlength=component_count + 1)
+        sizes[0] = 0
+        retained = np.flatnonzero(sizes >= min_voxels)
+        if retained.size == 0:
+            retained = np.array([int(np.argmax(sizes))])
+
+        keep_component = np.zeros(component_count + 1, dtype=bool)
+        keep_component[retained] = True
+        output[(components > 0) & ~keep_component[components]] = 0
+
+    result = sitk.GetImageFromArray(output)
+    result.CopyInformation(segmentation)
+    return result
+
+
+def remove_small_components_by_label(
+        segmentation: sitk.Image, min_volumes_mm3: Mapping[int, float]) -> sitk.Image:
+    """Remove small connected components using a physical-volume cutoff per label."""
+    if segmentation.GetDimension() != 3 or segmentation.GetNumberOfComponentsPerPixel() != 1:
+        raise ValueError('Segmentation must be a 3D scalar label image')
+    if not isinstance(min_volumes_mm3, Mapping):
+        raise TypeError('min_volumes_mm3 must be a mapping of label values to volumes')
+
+    normalized_cutoffs = {}
+    for label_value, min_volume_mm3 in min_volumes_mm3.items():
+        if not isinstance(label_value, (int, np.integer)) or label_value <= 0:
+            raise ValueError('Cutoff labels must be positive integers')
+        if not math.isfinite(min_volume_mm3) or min_volume_mm3 < 0:
+            raise ValueError('Component volumes must be finite and non-negative')
+        normalized_cutoffs[int(label_value)] = float(min_volume_mm3)
+
+    labels = sitk.GetArrayFromImage(segmentation)
+    voxel_volume = math.prod(segmentation.GetSpacing())
+    if not math.isfinite(voxel_volume) or voxel_volume <= 0:
+        raise ValueError('Segmentation spacing must define a positive voxel volume')
+
+    output = labels.copy()
+    connectivity = ndimage.generate_binary_structure(3, 3)
+    for label_value, min_volume_mm3 in normalized_cutoffs.items():
+        if min_volume_mm3 == 0:
+            continue
+
+        components, component_count = ndimage.label(labels == label_value, structure=connectivity)
+        if component_count == 0:
+            continue
+
+        min_voxels = math.ceil(min_volume_mm3 / voxel_volume)
         sizes = np.bincount(components.ravel(), minlength=component_count + 1)
         sizes[0] = 0
         retained = np.flatnonzero(sizes >= min_voxels)

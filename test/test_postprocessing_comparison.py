@@ -6,7 +6,11 @@ from types import SimpleNamespace
 import numpy as np
 import SimpleITK as sitk
 
-from mialab.filtering.postprocessing import remove_small_components, simple_crf_segmentation
+from mialab.filtering.postprocessing import (
+    remove_small_components,
+    remove_small_components_by_label,
+    simple_crf_segmentation,
+)
 from pipeline import _passes_postprocessing_gate, _plot_per_subject_results
 
 
@@ -54,6 +58,29 @@ class PostprocessingComparisonTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, 'finite positive'):
             remove_small_components(image, min_volume_mm3=0)
+
+    def test_per_label_cutoffs_apply_independently_and_zero_disables_removal(self):
+        labels = np.zeros((5, 5, 5), dtype=np.uint8)
+        labels[0, 0, 0:2] = 1
+        labels[4, 4, 4] = 1
+        labels[0, 4, 0:2] = 2
+        labels[4, 0, 4] = 2
+        image = sitk.GetImageFromArray(labels)
+
+        result = remove_small_components_by_label(image, {1: 2.0, 2: 0.0})
+        result_array = sitk.GetArrayFromImage(result)
+
+        self.assertEqual(result_array[4, 4, 4], 0)
+        self.assertEqual(result_array[4, 0, 4], 2)
+        self.assertEqual(result.GetSpacing(), image.GetSpacing())
+
+    def test_rejects_invalid_per_label_cutoffs(self):
+        image = sitk.GetImageFromArray(np.zeros((2, 2, 2), dtype=np.uint8))
+
+        with self.assertRaisesRegex(ValueError, 'positive integers'):
+            remove_small_components_by_label(image, {0: 10.0})
+        with self.assertRaisesRegex(ValueError, 'finite and non-negative'):
+            remove_small_components_by_label(image, {1: -1.0})
 
     def test_simplified_crf_returns_geometry_matched_label_image(self):
         probability_array = np.empty((3, 3, 3, 2), dtype=np.float32)

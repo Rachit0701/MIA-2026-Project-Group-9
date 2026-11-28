@@ -60,17 +60,50 @@ install them in `.venv` and regenerate `requirements-lock.txt` with
 
 The pipeline compares the simplified CRF baseline (`compat=2.0`) with
 per-label removal of 26-connected components smaller than 25 mm³. It reports
-paired per-tissue Dice and HD95 results; an arm passes the comparison gate when
-at least one tissue's mean HD95 improves and no tissue's mean Dice drops by
-more than 0.005. Results include `*_SEG-PP.mha` and
+paired per-tissue Dice and HD95 results; an arm passes the comparison gate when at least one tissue's mean HD95 improves and no tissue's mean Dice drops by more than 0.005. Results include `*_SEG-PP.mha` and
 `*_SEG-PP-components-25mm3.mha`, plus `postprocessing_per_subject.png` with
 per-subject Dice and HD95 plots.
+
+The pipeline also selects tissue-specific component cutoffs from a fixed
+five-subject validation split of the training set, comparing 0, 10, 25, and
+50 mm³ while applying the same Dice guardrail. It reports this separate arm in
+`results.csv`, saves its selected cutoffs in `tissue_component_cutoffs.json`,
+and writes `*_SEG-PP-components-tissue-specific.mha` outputs.
 
 The separate DenseCRF comparison arm runs only when `pydensecrf` is installed;
 otherwise the pipeline reports it as unavailable instead of substituting the
 simplified CRF. To limit peak memory, test subjects are processed one at a time
 and forest predictions are computed in chunks.
 
-----
+To compare Random Forest with ExtraTrees using the same training data and
+simplified-CRF plus 25 mm³ component-removal post-processing, run:
 
-Found a bug or do you have suggestions? Open an issue or better submit a pull request.
+```powershell
+.\.venv\Scripts\python.exe compare_classifiers.py
+```
+
+The comparison writes per-subject metrics and summary files under
+`mia-result\classifier-comparison`.
+
+To compare 10-tree and 50-tree Random Forests with the same training data and
+simplified-CRF plus 25 mm³ component-removal post-processing, run:
+
+```powershell
+.\.venv\Scripts\python.exe compare_forest_sizes.py
+```
+
+The comparison writes per-subject metrics and summary files under
+`mia-result\forest-size-comparison`.
+
+To compare Random Forest depth limits of 20, 25, 30, and 35 with 10 trees
+and identical preprocessing and post-processing, run:
+
+```powershell
+.\.venv\Scripts\python.exe compare_forest_depths.py
+```
+
+This comparison fixes the training-sample shuffle seed at 42 and writes
+per-subject metrics and model-specific summary files under
+`mia-result\forest-depth-comparison`.
+
+----
