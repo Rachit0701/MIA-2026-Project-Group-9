@@ -39,6 +39,8 @@ LOADING_KEYS = [structure.BrainImageTypes.T1w,
 PREDICTION_CHUNK_SIZE = 250_000
 COMPONENT_MIN_VOLUME_MM3 = 25.0
 COMPONENT_CANDIDATE_VOLUMES_MM3 = (0.0, 10.0, 25.0, 50.0)
+DENSE_CRF_COMPAT_CANDIDATES = (3.0, 5.0, 10.0)  # DenseCRF smoothing strengths tried on the validation split
+DENSE_CRF_DEFAULT_COMPAT = 10.0
 TISSUE_LABELS = {
     1: 'WhiteMatter',
     2: 'GreyMatter',
@@ -80,7 +82,8 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
                           'intensity_feature': True,
                           'gradient_intensity_feature': True}
 
-    tissue_cutoffs, validation_subject_ids, validation_baseline, validation_selected = \
+    (tissue_cutoffs, validation_subject_ids, validation_baseline, validation_selected,
+     dense_crf_compat, dense_crf_validation) = \
         _select_tissue_component_cutoffs(crawler.data, pre_process_params)
 
     # load images for training and pre-process
@@ -170,7 +173,7 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
             os.path.join(result_dir, img.id_ + '_SEG-PP-components-tissue-specific.mha'), True)
 
         if dense_crf_available:
-            post_process_params = {'crf_post': True}
+            post_process_params = {'crf_post': True, 'crf_compat': dense_crf_compat}
             start_time = timeit.default_timer()
             dense_crf_result = putil.post_process_batch(
                 [img], [image_prediction], [image_probabilities],
@@ -202,6 +205,9 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
             'validation_selected': validation_selected,
             'validation_gate_passed': _passes_postprocessing_gate(
                 validation_baseline, validation_selected, tuple(TISSUE_LABELS.values())),
+            'dense_crf_compat_candidates': DENSE_CRF_COMPAT_CANDIDATES,
+            'dense_crf_selected_compat': dense_crf_compat,
+            'dense_crf_validation': dense_crf_validation,
         }, output, indent=2)
     print('Selected tissue cutoffs saved to {}'.format(cutoff_file))
 
@@ -366,6 +372,8 @@ def _select_tissue_component_cutoffs(training_data, pre_process_params):
     validation_params = dict(pre_process_params)
     validation_params['training'] = False
     validation_cases = []
+    run_dense_crf = putil.pydensecrf_available()
+    dense_crf_cases = {compat: [] for compat in DENSE_CRF_COMPAT_CANDIDATES}
     for subject_id in validation_subject_ids:
         paths = {subject_id: dict(training_data[subject_id])}
         image = putil.pre_process_batch(paths, validation_params, multi_process=False)[0]
@@ -383,6 +391,19 @@ def _select_tissue_component_cutoffs(training_data, pre_process_params):
             baseline_segmentation,
             image.images[structure.BrainImageTypes.GroundTruth],
         ))
+        if run_dense_crf:
+            for compat in DENSE_CRF_COMPAT_CANDIDATES:
+                print(' DenseCRF validation: subject {}, compat={}'.format(subject_id, compat))
+                dense_segmentation = postp.DenseCRF().execute(
+                    image_prediction,
+                    postp.DenseCRFParams(image.images[structure.BrainImageTypes.T1w],
+                                         image.images[structure.BrainImageTypes.T2w],
+                                         image_probabilities, compat))
+                dense_crf_cases[compat].append((
+                    subject_id,
+                    dense_segmentation,
+                    image.images[structure.BrainImageTypes.GroundTruth],
+                ))
         del predictions, probabilities, image_prediction, image_probabilities, image
     del validation_forest
 
@@ -419,7 +440,42 @@ def _select_tissue_component_cutoffs(training_data, pre_process_params):
     for label_value, label_name in TISSUE_LABELS.items():
         print('  {}: {}'.format(label_name, cutoffs[label_value]))
     print('Validation evaluation gate:', 'PASS' if validation_passed else 'FAIL')
-    return cutoffs, validation_subject_ids, baseline_metrics, current_metrics
+
+    dense_crf_compat, dense_crf_validation = DENSE_CRF_DEFAULT_COMPAT, {}
+    if run_dense_crf:
+        dense_crf_compat, dense_crf_validation = _select_dense_crf_compat(
+            dense_crf_cases, baseline_metrics)
+    return (cutoffs, validation_subject_ids, baseline_metrics, current_metrics,
+            dense_crf_compat, dense_crf_validation)
+
+
+def _select_dense_crf_compat(dense_crf_cases, baseline_metrics):
+    """Pick the DenseCRF compat on the validation split.
+
+    Candidates must pass the same gate as the other arms (HD95 improves for at least one tissue and
+    no tissue loses more than 0.005 Dice). Among those, the lowest mean HD95 wins. If no candidate
+    passes, the weakest smoothing (smallest compat) is used.
+    """
+    labels = tuple(TISSUE_LABELS.values())
+    no_removal = {label_value: 0.0 for label_value in TISSUE_LABELS}  # evaluate the CRF output as it is
+    validation = {}
+    best_compat, best_hd95 = None, float('inf')
+    for compat, cases in dense_crf_cases.items():
+        metrics = _evaluate_tissue_cutoffs(cases, no_removal)
+        passed = _passes_postprocessing_gate(baseline_metrics, metrics, labels)
+        mean_hd95 = float(np.mean([metrics[label]['HDRFDST'] for label in labels]))
+        validation[str(compat)] = {'gate_passed': passed, 'mean_hd95': mean_hd95, 'metrics': metrics}
+        print('DenseCRF compat={}: mean HD95 {:.4f}, GreyMatter Dice {:.4f} (baseline {:.4f}), gate {}'.format(
+            compat, mean_hd95, metrics['GreyMatter']['DICE'], baseline_metrics['GreyMatter']['DICE'],
+            'PASS' if passed else 'FAIL'))
+        if passed and mean_hd95 < best_hd95:
+            best_compat, best_hd95 = compat, mean_hd95
+
+    if best_compat is None:
+        best_compat = min(dense_crf_cases)
+        print('No DenseCRF compat passed the validation gate; using the weakest smoothing.')
+    print('Selected DenseCRF compat:', best_compat)
+    return best_compat, validation
 
 
 def _report_tissue_specific_comparison(results, subject_ids, cutoffs):
@@ -532,7 +588,7 @@ def _plot_per_subject_results(results, subject_ids, output_path, dense_crf_avail
         ('CRF + remove <25 mm^3', '-PP-components-25mm3', '#e07a1f', '^'),
     ]
     if dense_crf_available:
-        methods.append(('DenseCRF', '-PP-pydensecrf', '#2a9d8f', 'D'))
+        methods.append(('DenseCRF (compat tuned on validation)', '-PP-pydensecrf', '#2a9d8f', 'D'))
 
     result_by_key = {}
     for result in results:

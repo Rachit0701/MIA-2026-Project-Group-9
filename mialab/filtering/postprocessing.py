@@ -180,17 +180,20 @@ class ImagePostProcessing(pymia_fltr.Filter):
 
 class DenseCRFParams(pymia_fltr.FilterParams):
     """Dense CRF parameters."""
-    def __init__(self, img_t1: sitk.Image, img_t2: sitk.Image, img_probability: sitk.Image):
+    def __init__(self, img_t1: sitk.Image, img_t2: sitk.Image, img_probability: sitk.Image,
+                 compat: float = 10.0):
         """Initializes a new instance of the DenseCRFParams
 
         Args:
             img_t1 (sitk.Image): The T1-weighted image.
             img_t2 (sitk.Image): The T2-weighted image.
             img_probability (sitk.Image): The posterior probability image.
+            compat (float): Strength of the pairwise (smoothing) term. Higher means more smoothing.
         """
         self.img_t1 = img_t1
         self.img_t2 = img_t2
         self.img_probability = img_probability
+        self.compat = compat
 
 
 class DenseCRF(pymia_fltr.Filter):
@@ -250,14 +253,14 @@ class DenseCRF(pymia_fltr.Filter):
         pairwise_energy = crf_util.create_pairwise_bilateral(sdims=(1, 1, 1), schan=(1, 1), img=stack, chdim=3)
 
         # `compat` (Compatibility) is the "strength" of this potential.
-        compat = 10
+        compat = params.compat
         # compat = np.array([1, 1], np.float32)
         # weight --> lower equals stronger
         # compat = np.array([[0, 10], [10, 1]], np.float32)
 
-        d.addPairwiseEnergy(pairwise_energy, compat=compat,
-                            kernel=crf.DIAG_KERNEL,
-                            normalization=crf.NORMALIZE_SYMMETRIC)
+        # DIAG_KERNEL and NORMALIZE_SYMMETRIC are the defaults, so they are not passed explicitly
+        # (newer pydensecrf versions renamed these constants, e.g. crf.KernelType.DIAG_KERNEL)
+        d.addPairwiseEnergy(pairwise_energy, compat=compat)
 
         # add location only
         # pairwise_gaussian = crf_util.create_pairwise_gaussian(sdims=(.5,.5,.5), shape=(x, y, z))

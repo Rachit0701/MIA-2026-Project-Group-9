@@ -1,0 +1,67 @@
+{
+  "validation_subjects": [
+    "100307",
+    "100408",
+    "105014",
+    "113619",
+    "114419"
+  ],
+  "candidate_cutoffs_mm3": [
+    0.0,
+    10.0,
+    25.0,
+    50.0
+  ],
+  "cutoffs_mm3": {
+    "1 (WhiteMatter)": 0.0,
+    "2 (GreyMatter)": 10.0,
+    "3 (Hippocampus)": 50.0,
+    "4 (Amygdala)": 25.0,
+    "5 (Thalamus)": 50.0
+  },
+  "validation_baseline": {
+    "WhiteMatter": {
+      "DICE": 0.8405479700863439,
+      "HDRFDST": 2.047213595499958
+    },
+    "GreyMatter": {
+      "DICE": 0.7217059085848111,
+      "HDRFDST": 2.2315387350565095
+    },
+    "Hippocampus": {
+      "DICE": 0.5121515501692304,
+      "HDRFDST": 13.317744644391473
+    },
+    "Amygdala": {
+      "DICE": 0.5495499492140554,
+      "HDRFDST": 10.362324812188552
+    },
+    "Thalamus": {
+      "DICE": 0.7497880356155489,
+      "HDRFDST": 9.18285710573014
+    }
+  },
+  "validation_selected": {
+    "WhiteMatter": {
+      "DICE": 0.8405479700863439,
+      "HDRFDST": 2.047213595499958
+    },
+    "GreyMatter": {
+      "DICE": 0.7219124064943281,
+      "HDRFDST": 2.188854381999832
+    },
+    "Hippocampus": {
+      "DICE": 0.51856333980102,
+      "HDRFDST": 11.519121257828402
+    },
+    "Amygdala": {
+      "DICE": 0.5510944074196072,
+      "HDRFDST": 10.098129491323624
+    },
+    "Thalamus": {
+      "DICE": 0.7523117970128175,
+      "HDRFDST": 8.103153801318198
+    }
+  },
+  "validation_gate_passed": true
+}

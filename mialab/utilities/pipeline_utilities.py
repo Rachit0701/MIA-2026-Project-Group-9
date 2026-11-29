@@ -283,7 +283,9 @@ def post_process(img: structure.BrainImage, segmentation: sitk.Image, probabilit
         pipeline.add_filter(fltr_postp.DenseCRF())
         pipeline.set_param(fltr_postp.DenseCRFParams(img.images[structure.BrainImageTypes.T1w],
                                                      img.images[structure.BrainImageTypes.T2w],
-                                                     probability), len(pipeline.filters) - 1)
+                                                     probability,
+                                                     kwargs.get('crf_compat', 10.0)),
+                           len(pipeline.filters) - 1)
 
     return pipeline.execute(segmentation)
 
