@@ -12,6 +12,8 @@ All arms use the same trained forest and the same test subjects, so the comparis
     -DenseCRF      pydensecrf on the forest probabilities (for reference)
     -Hybrid        DenseCRF for small structures only, baseline elsewhere
     -Hybrid-CC25   hybrid + remove components < 25 mm^3
+    -Hybrid-CC25-L2       hybrid-CC25 + keep only the 2 largest blobs of each small structure
+    -Hybrid-CC25-L2-Fill  hybrid-CC25-L2 + fill holes inside each small structure
 
 This script does not change pipeline.py or any module; it only reuses their functions.
 """
@@ -21,6 +23,7 @@ import os
 import timeit
 
 import numpy as np
+import scipy.ndimage as ndimage
 import SimpleITK as sitk
 import sklearn.ensemble as sk_ensemble
 import pymia.data.conversion as conversion
@@ -36,6 +39,7 @@ from pipeline import LOADING_KEYS, _default_data_dir, _predict_in_chunks
 COMPONENT_MIN_VOLUME_MM3 = 25.0
 DEFAULT_DENSE_CRF_COMPAT = 10.0  # fixed in advance (strongest gain for small structures), not tuned on test
 SMALL_STRUCTURE_LABELS = (3, 4, 5)  # Hippocampus, Amygdala, Thalamus
+LARGEST_COMPONENTS_KEPT = 2  # each small structure has one left and one right part
 TISSUE_LABELS = {
     1: 'WhiteMatter',
     2: 'GreyMatter',
@@ -49,9 +53,11 @@ ARM_SUFFIXES = {
     'DenseCRF': '-DenseCRF',
     'hybrid': '-Hybrid',
     'hybrid + 25 mm3 cutoff': '-Hybrid-CC25',
+    'hybrid + CC25 + 2 largest': '-Hybrid-CC25-L2',
+    'hybrid + CC25 + 2L + fill': '-Hybrid-CC25-L2-Fill',
 }
 REFERENCE_ARM = 'baseline + 25 mm3 cutoff'
-CANDIDATE_ARMS = ('hybrid', 'hybrid + 25 mm3 cutoff')
+CANDIDATE_ARMS = ('hybrid', 'hybrid + 25 mm3 cutoff', 'hybrid + CC25 + 2 largest', 'hybrid + CC25 + 2L + fill')
 
 
 def merge_small_structures(baseline: sitk.Image, dense_crf: sitk.Image,
@@ -73,6 +79,52 @@ def merge_small_structures(baseline: sitk.Image, dense_crf: sitk.Image,
 
     result = sitk.GetImageFromArray(merged.astype(base_array.dtype, copy=False))
     result.CopyInformation(baseline)
+    return result
+
+
+def keep_largest_components(segmentation: sitk.Image, labels=SMALL_STRUCTURE_LABELS,
+                            keep=LARGEST_COMPONENTS_KEPT) -> sitk.Image:
+    """Keep only the `keep` largest 26-connected blobs of each label in `labels`.
+
+    Hippocampus, amygdala and thalamus each consist of one left and one right part, so any
+    further blob is an error. Removed voxels become background (0), as in remove_small_components.
+    Other labels are not changed.
+    """
+    array = sitk.GetArrayFromImage(segmentation)
+    output = array.copy()
+    connectivity = ndimage.generate_binary_structure(3, 3)
+    for label_value in labels:
+        components, count = ndimage.label(array == label_value, structure=connectivity)
+        if count <= keep:
+            continue
+        sizes = np.bincount(components.ravel(), minlength=count + 1)
+        sizes[0] = 0
+        kept = np.argsort(sizes)[::-1][:keep]  # component ids of the largest blobs
+        remove = (components > 0) & ~np.isin(components, kept)
+        output[remove] = 0
+
+    result = sitk.GetImageFromArray(output)
+    result.CopyInformation(segmentation)
+    return result
+
+
+def fill_holes(segmentation: sitk.Image, labels=SMALL_STRUCTURE_LABELS) -> sitk.Image:
+    """Fill voxels that are fully enclosed by one small structure with that structure's label.
+
+    Only the small structures are filled: white matter encloses the ventricles (background),
+    which must not be filled.
+    """
+    array = sitk.GetArrayFromImage(segmentation)
+    output = array.copy()
+    for label_value in labels:
+        mask = array == label_value
+        if not mask.any():
+            continue
+        holes = ndimage.binary_fill_holes(mask) & ~mask
+        output[holes] = label_value
+
+    result = sitk.GetImageFromArray(output)
+    result.CopyInformation(segmentation)
     return result
 
 
@@ -176,6 +228,8 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
 
         hybrid = merge_small_structures(baseline, dense_crf)
         hybrid_cc25 = postp.remove_small_components(hybrid, min_volume_mm3=COMPONENT_MIN_VOLUME_MM3)
+        hybrid_cc25_l2 = keep_largest_components(hybrid_cc25)
+        hybrid_cc25_l2_fill = fill_holes(hybrid_cc25_l2)
 
         outputs = {
             '-PP': baseline,
@@ -183,6 +237,8 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
             '-DenseCRF': dense_crf,
             '-Hybrid': hybrid,
             '-Hybrid-CC25': hybrid_cc25,
+            '-Hybrid-CC25-L2': hybrid_cc25_l2,
+            '-Hybrid-CC25-L2-Fill': hybrid_cc25_l2_fill,
         }
         for suffix, segmentation in outputs.items():
             evaluator.evaluate(segmentation, ground_truth, image.id_ + suffix)
@@ -190,6 +246,7 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
                 sitk.WriteImage(segmentation, os.path.join(result_dir, image.id_ + '_SEG' + suffix + '.mha'), True)
 
         del outputs, baseline, baseline_cc25, dense_crf, hybrid, hybrid_cc25
+        del hybrid_cc25_l2, hybrid_cc25_l2_fill
         del prediction_image, probability_image, image
 
     comparison_rows = _report_comparison(evaluator.results, test_subject_ids)
@@ -200,8 +257,10 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
     writer.CSVStatisticsWriter(os.path.join(result_dir, 'results_summary.csv'),
                                functions=functions).write(evaluator.results)
     with open(os.path.join(result_dir, 'settings.txt'), 'w', encoding='utf-8') as settings:
-        settings.write('dense_crf_compat={}\nseed={}\ncomponent_cutoff_mm3={}\nsmall_structure_labels={}\n'.format(
-            compat, seed, COMPONENT_MIN_VOLUME_MM3, SMALL_STRUCTURE_LABELS))
+        settings.write('dense_crf_compat={}\nseed={}\ncomponent_cutoff_mm3={}\nsmall_structure_labels={}\n'
+                       'largest_components_kept={}\n'.format(
+                           compat, seed, COMPONENT_MIN_VOLUME_MM3, SMALL_STRUCTURE_LABELS,
+                           LARGEST_COMPONENTS_KEPT))
     print('\nResults saved to {}'.format(result_dir))
 
 

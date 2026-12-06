@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import SimpleITK as sitk
 
-from compare_hybrid_crf import merge_small_structures, paired_summary
+from compare_hybrid_crf import fill_holes, keep_largest_components, merge_small_structures, paired_summary
 
 
 def _image(array):
@@ -43,6 +43,34 @@ class HybridMergeTests(unittest.TestCase):
     def test_size_mismatch_raises(self):
         with self.assertRaises(ValueError):
             merge_small_structures(_image([[[1, 2]]]), _image([[[1, 2, 3]]]))
+
+
+class LargestComponentTests(unittest.TestCase):
+    def test_keeps_two_largest_blobs_of_small_structures(self):
+        # three separate thalamus blobs (sizes 3, 2, 1) and one grey-matter voxel
+        baseline = _image([[[5, 5, 5, 0, 5, 5, 0, 5, 0, 2]]])
+        result = sitk.GetArrayFromImage(keep_largest_components(baseline))
+        np.testing.assert_array_equal(result, [[[5, 5, 5, 0, 5, 5, 0, 0, 0, 2]]])
+
+    def test_other_labels_are_not_changed(self):
+        baseline = _image([[[2, 0, 2, 0, 2, 0, 1]]])
+        result = sitk.GetArrayFromImage(keep_largest_components(baseline))
+        np.testing.assert_array_equal(result, [[[2, 0, 2, 0, 2, 0, 1]]])
+
+
+class FillHolesTests(unittest.TestCase):
+    def test_fills_enclosed_voxel_of_small_structure(self):
+        array = np.full((3, 3, 3), 4, dtype=np.uint8)
+        array[1, 1, 1] = 0
+        padded = np.pad(array, 1)  # background around the structure
+        result = sitk.GetArrayFromImage(fill_holes(_image(padded)))
+        self.assertEqual(result[2, 2, 2], 4)
+
+    def test_does_not_fill_white_matter(self):
+        array = np.full((3, 3, 3), 1, dtype=np.uint8)
+        array[1, 1, 1] = 0
+        result = sitk.GetArrayFromImage(fill_holes(_image(np.pad(array, 1))))
+        self.assertEqual(result[2, 2, 2], 0)
 
 
 class PairedSummaryTests(unittest.TestCase):

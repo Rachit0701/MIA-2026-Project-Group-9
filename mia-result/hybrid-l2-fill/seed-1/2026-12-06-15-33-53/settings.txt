@@ -1,0 +1,5 @@
+dense_crf_compat=10.0
+seed=1
+component_cutoff_mm3=25.0
+small_structure_labels=(3, 4, 5)
+largest_components_kept=2
