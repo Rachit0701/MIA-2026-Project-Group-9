@@ -5,9 +5,14 @@ Each seed is a full run of compare_hybrid_crf.py (about 15 minutes) and keeps it
     mia-result/hybrid-crf-seeds/seed-1/<timestamp>/   results.csv, results_summary.csv, hybrid_vs_cc25.csv
     mia-result/hybrid-crf-seeds/seed-2/<timestamp>/   ...
 
-At the end, all paired comparisons are written to one file:
+At the end, every seed folder found in the result directory (also seeds from earlier runs) is
+combined, and two files are written:
 
-    mia-result/hybrid-crf-seeds/hybrid_vs_cc25_all_seeds.csv
+    mia-result/hybrid-crf-seeds/hybrid_vs_cc25_all_seeds.csv   every seed, row by row
+    mia-result/hybrid-crf-seeds/hybrid_seed_summary.csv        mean over seeds, one row per tissue/metric
+
+So `--seeds 3` adds seed 3 to seeds 1 and 2 that already exist, and `--summary_only` rebuilds the
+two files without running anything.
 
 The seed changes which training voxels are sampled; the forest itself keeps random_state=42.
 This script does not change any existing file; it only calls compare_hybrid_crf.main.
@@ -23,6 +28,8 @@ from pipeline import _default_data_dir
 
 DEFAULT_SEEDS = (1, 2)
 COMBINED_FILE = 'hybrid_vs_cc25_all_seeds.csv'
+SUMMARY_FILE = 'hybrid_seed_summary.csv'
+TISSUE_ORDER = ('WhiteMatter', 'GreyMatter', 'Hippocampus', 'Amygdala', 'Thalamus')
 
 
 def latest_run_dir(seed_dir: str) -> str:
@@ -31,6 +38,66 @@ def latest_run_dir(seed_dir: str) -> str:
     if not run_dirs:
         raise FileNotFoundError('No run folder found in {}'.format(seed_dir))
     return run_dirs[-1]
+
+
+def all_seed_run_dirs(result_dir: str) -> dict:
+    """Find every seed-<n> folder in result_dir and return seed -> its newest run folder."""
+    run_dirs = {}
+    for seed_dir in glob.glob(os.path.join(result_dir, 'seed-*')):
+        try:
+            seed = int(os.path.basename(seed_dir).split('-', 1)[1])
+            run_dir = latest_run_dir(seed_dir)
+        except (ValueError, FileNotFoundError):
+            continue
+        if os.path.isfile(os.path.join(run_dir, 'hybrid_vs_cc25.csv')):
+            run_dirs[seed] = run_dir
+    return dict(sorted(run_dirs.items()))
+
+
+def _improved(metric: str, change: float) -> bool:
+    """Dice: higher is better; HD95: lower is better."""
+    return change > 1e-12 if metric == 'DICE' else change < -1e-12
+
+
+def write_summary(rows, output_path: str):
+    """Average every candidate/tissue/metric over the seeds, print it as a table and save it."""
+    grouped = {}
+    for row in rows:
+        grouped.setdefault((row['candidate'], row['label'], row['metric']), []).append(row)
+
+    def sort_key(key):
+        candidate, label, metric = key
+        position = TISSUE_ORDER.index(label) if label in TISSUE_ORDER else len(TISSUE_ORDER)
+        return candidate, position, metric
+
+    summary = []
+    for candidate, label, metric in sorted(grouped, key=sort_key):
+        seed_rows = grouped[(candidate, label, metric)]
+        changes = [float(r['mean_difference']) for r in seed_rows]
+        summary.append({
+            'candidate': candidate,
+            'label': label,
+            'metric': 'Dice' if metric == 'DICE' else 'HD95',
+            'reference_mean': sum(float(r['reference_mean']) for r in seed_rows) / len(seed_rows),
+            'candidate_mean': sum(float(r['candidate_mean']) for r in seed_rows) / len(seed_rows),
+            'mean_change': sum(changes) / len(changes),
+            'seeds_improved': sum(_improved(metric, c) for c in changes),
+            'seeds': len(seed_rows),
+        })
+
+    with open(output_path, 'w', encoding='utf-8', newline='') as output:
+        writer = csv.DictWriter(output, fieldnames=list(summary[0]), delimiter=';')
+        writer.writeheader()
+        writer.writerows(summary)
+
+    print('\nMean over seeds (vs. baseline + 25 mm3 cutoff)')
+    print('  {:24s} {:12s} {:5s} {:>10s} {:>10s} {:>9s} {:>9s}'.format(
+        'candidate', 'tissue', 'metric', 'reference', 'candidate', 'change', 'improved'))
+    for s in summary:
+        print('  {:24s} {:12s} {:5s} {:10.4f} {:10.4f} {:+9.4f} {:>6d}/{:<2d}'.format(
+            s['candidate'], s['label'], s['metric'], s['reference_mean'], s['candidate_mean'],
+            s['mean_change'], s['seeds_improved'], s['seeds']))
+    return summary
 
 
 def collect_runs(run_dirs: dict, output_path: str):
@@ -78,18 +145,26 @@ def print_consistency(rows):
             verdict))
 
 
-def main(seeds, result_dir, data_atlas_dir, data_train_dir, data_test_dir, compat, save_images):
-    run_dirs = {}
-    for seed in seeds:
-        print('\n' + '=' * 25, 'Seed {}'.format(seed), '=' * 25)
-        seed_dir = os.path.join(result_dir, 'seed-{}'.format(seed))
-        hybrid.main(seed_dir, data_atlas_dir, data_train_dir, data_test_dir, compat, seed, save_images)
-        run_dirs[seed] = latest_run_dir(seed_dir)
+def main(seeds, result_dir, data_atlas_dir, data_train_dir, data_test_dir, compat, save_images,
+         summary_only=False):
+    if not summary_only:
+        for seed in seeds:
+            print('\n' + '=' * 25, 'Seed {}'.format(seed), '=' * 25)
+            seed_dir = os.path.join(result_dir, 'seed-{}'.format(seed))
+            hybrid.main(seed_dir, data_atlas_dir, data_train_dir, data_test_dir, compat, seed, save_images)
+
+    run_dirs = all_seed_run_dirs(result_dir)  # every seed in the folder, not only the ones just run
+    if not run_dirs:
+        print('No seed results found in {}'.format(result_dir))
+        return
 
     combined_path = os.path.join(result_dir, COMBINED_FILE)
     rows = collect_runs(run_dirs, combined_path)
     print_consistency(rows)
-    print('\nCombined CSV saved to {}'.format(combined_path))
+    summary_path = os.path.join(result_dir, SUMMARY_FILE)
+    write_summary(rows, summary_path)
+    print('\nAll seeds (row by row) saved to {}'.format(combined_path))
+    print('Mean over seeds saved to {}'.format(summary_path))
     for seed, run_dir in run_dirs.items():
         print('Seed {} results: {}'.format(seed, run_dir))
 
@@ -110,6 +185,8 @@ if __name__ == '__main__':
                         help='DenseCRF smoothing strength (default 10, same as before).')
     parser.add_argument('--save_images', action='store_true',
                         help='Also save every segmentation as .mha.')
+    parser.add_argument('--summary_only', action='store_true',
+                        help='Do not run anything; only combine the seed folders that already exist.')
     args = parser.parse_args()
     main(args.seeds, args.result_dir, args.data_atlas_dir, args.data_train_dir, args.data_test_dir,
-         args.compat, args.save_images)
+         args.compat, args.save_images, args.summary_only)

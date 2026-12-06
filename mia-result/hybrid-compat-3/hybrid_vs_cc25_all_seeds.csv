@@ -1,0 +1,41 @@
+seed;candidate;reference;label;metric;reference_mean;candidate_mean;mean_difference;better;worse;equal;wilcoxon_p;run_dir
+1;hybrid;baseline + 25 mm3 cutoff;WhiteMatter;DICE;0.8301827815529581;0.8299419909993769;-0.00024079055358117163;0;10;0;0.001953125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;WhiteMatter;HDRFDST;2.0;2.023606797749979;0.02360679774997898;0;1;9;1.0;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;GreyMatter;DICE;0.7158916840169777;0.7156881665748234;-0.00020351744215425517;0;10;0;0.001953125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;GreyMatter;HDRFDST;2.188854381999832;2.188854381999832;0.0;0;0;10;nan;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;Hippocampus;DICE;0.5661772959520646;0.5677435177610224;0.001566221808957835;7;3;0;0.083984375;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;Hippocampus;HDRFDST;11.182993277578964;11.460296868225488;0.2773035906465239;1;7;2;0.015625;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;Amygdala;DICE;0.5291782168195309;0.5271553768026072;-0.002022840016923816;2;8;0;0.037109375;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;Amygdala;HDRFDST;11.646532104769209;11.80809165043394;0.16155954566473377;0;8;2;0.0078125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;Thalamus;DICE;0.7518576713028445;0.7511112672430211;-0.000746404059823369;2;8;0;0.02734375;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid;baseline + 25 mm3 cutoff;Thalamus;HDRFDST;7.444910169398897;7.42675980870091;-0.018150360697985857;3;6;1;0.5703125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;WhiteMatter;DICE;0.8301827815529581;0.8301951615944235;1.2380041465365199e-05;6;4;0;0.431640625;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;WhiteMatter;HDRFDST;2.0;1.9732050807568875;-0.02679491924311228;1;0;9;1.0;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;GreyMatter;DICE;0.7158916840169777;0.7159264175460237;3.4733529046049314e-05;10;0;0;0.001953125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;GreyMatter;HDRFDST;2.188854381999832;2.188854381999832;0.0;0;0;10;nan;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Hippocampus;DICE;0.5661772959520646;0.5698504558669226;0.003673159914858004;10;0;0;0.001953125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Hippocampus;HDRFDST;11.182993277578964;11.234379547976612;0.05138627039764661;4;5;1;0.49609375;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Amygdala;DICE;0.5291782168195309;0.5282919696368078;-0.0008862471827230656;4;6;0;0.322265625;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Amygdala;HDRFDST;11.646532104769209;11.74268567487706;0.09615357010785316;0;6;4;0.03125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Thalamus;DICE;0.7518576713028445;0.7529571217674569;0.0010994504646123949;10;0;0;0.001953125;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+1;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Thalamus;HDRFDST;7.444910169398897;6.6815689847363275;-0.7633411846625691;6;4;0;0.375;mia-result\hybrid-compat-3\seed-1\2026-12-06-13-49-13
+2;hybrid;baseline + 25 mm3 cutoff;WhiteMatter;DICE;0.8309894507649883;0.8307674018229152;-0.00022204894207328296;0;10;0;0.001953125;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;WhiteMatter;HDRFDST;1.9968118785068665;1.9968118785068665;0.0;0;0;10;nan;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;GreyMatter;DICE;0.7185385860364448;0.7183044282617577;-0.00023415777468739353;0;10;0;0.001953125;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;GreyMatter;HDRFDST;2.188854381999832;2.188854381999832;0.0;0;0;10;nan;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;Hippocampus;DICE;0.5389337673188357;0.5429724093650595;0.0040386420462239616;9;1;0;0.00390625;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;Hippocampus;HDRFDST;12.319651481793858;12.459904812050945;0.14025333025708644;1;8;1;0.0390625;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;Amygdala;DICE;0.5409484090783627;0.5399258377800737;-0.001022571298288838;3;7;0;0.16015625;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;Amygdala;HDRFDST;12.016141129663717;11.99176279864697;-0.024378331016746378;5;2;3;0.46875;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;Thalamus;DICE;0.7669291629397301;0.7653146842221098;-0.0016144787176201937;0;10;0;0.001953125;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid;baseline + 25 mm3 cutoff;Thalamus;HDRFDST;12.28085755914817;12.970316290924604;0.689458731776434;3;7;0;0.193359375;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;WhiteMatter;DICE;0.8309894507649883;0.8310205296898656;3.1078924877281365e-05;7;3;0;0.10546875;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;WhiteMatter;HDRFDST;1.9968118785068665;1.9650281539872885;-0.031783724519578206;1;0;9;1.0;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;GreyMatter;DICE;0.7185385860364448;0.7185639956874083;2.5409650963326148e-05;9;1;0;0.02734375;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;GreyMatter;HDRFDST;2.188854381999832;2.188854381999832;0.0;0;0;10;nan;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Hippocampus;DICE;0.5389337673188357;0.5450617033203367;0.006127936001501055;10;0;0;0.001953125;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Hippocampus;HDRFDST;12.319651481793858;12.183527768787544;-0.1361237130063145;9;1;0;0.005859375;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Amygdala;DICE;0.5409484090783627;0.5405345231112431;-0.0004138859671195427;4;6;0;0.556640625;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Amygdala;HDRFDST;12.016141129663717;12.009637574804962;-0.006503554858755756;4;3;3;0.8125;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Thalamus;DICE;0.7669291629397301;0.7678518560702943;0.0009226931305641783;8;2;0;0.10546875;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
+2;hybrid + 25 mm3 cutoff;baseline + 25 mm3 cutoff;Thalamus;HDRFDST;12.28085755914817;10.940097298281712;-1.340760260866457;8;1;1;0.01171875;mia-result\hybrid-compat-3\seed-2\2026-12-06-14-53-11
