@@ -1,6 +1,8 @@
 """This module contains utility classes and functions."""
+import csv
 import enum
 import os
+import re
 import typing as t
 import warnings
 
@@ -371,3 +373,78 @@ def post_process_batch(brain_images: t.List[structure.BrainImage], segmentations
     else:
         pp_images = [post_process(img, seg, prob, **post_process_params) for img, seg, prob in param_list]
     return pp_images
+
+
+SUMMARY_TISSUE_ORDER = ('WhiteMatter', 'GreyMatter', 'Hippocampus', 'Amygdala', 'Thalamus')
+
+
+def _split_result_id(result_id: str):
+    """Split '<subject id><arm suffix>' (e.g. '117122-PP-CC25') into ('117122', '-PP-CC25').
+
+    An id without a suffix is the raw forest output and gets the arm name 'raw'.
+    """
+    match = re.match(r'^([^-]+)(-.*)?$', result_id)
+    if match is None:
+        return result_id, 'raw'
+    return match.group(1), match.group(2) or 'raw'
+
+
+def summarize_results_csv(results_csv: str, output_csv: str = None) -> t.List[dict]:
+    """Mean and standard deviation of every metric, per post-processing arm and tissue.
+
+    results.csv has one row per '<subject id><arm suffix>' and tissue, so averaging over all of
+    its rows (as pymia's CSVStatisticsWriter does) mixes all arms. This groups the rows by arm
+    first. The standard deviation is over subjects (numpy default, ddof=0). If output_csv is given,
+    the summary is written there as ARM;LABEL;N;<METRIC>_MEAN;<METRIC>_STD;...
+    """
+    with open(results_csv, encoding='utf-8') as source:
+        reader = csv.DictReader(source, delimiter=';')
+        metric_names = [name for name in reader.fieldnames if name not in ('SUBJECT', 'LABEL')]
+        grouped = {}  # (arm, label) -> {metric: [values]}, in order of first appearance
+        for row in reader:
+            _, arm = _split_result_id(row['SUBJECT'])
+            values = grouped.setdefault((arm, row['LABEL']), {name: [] for name in metric_names})
+            for name in metric_names:
+                values[name].append(float(row[name]))
+
+    arms = list(dict.fromkeys(arm for arm, _ in grouped))
+
+    def tissue_position(label):
+        return SUMMARY_TISSUE_ORDER.index(label) if label in SUMMARY_TISSUE_ORDER else len(SUMMARY_TISSUE_ORDER)
+
+    summary = []
+    for arm, label in sorted(grouped, key=lambda key: (arms.index(key[0]), tissue_position(key[1]), key[1])):
+        values = grouped[(arm, label)]
+        row = {'ARM': arm, 'LABEL': label, 'N': len(values[metric_names[0]]) if metric_names else 0}
+        for name in metric_names:
+            row[name + '_MEAN'] = float(np.mean(values[name]))
+            row[name + '_STD'] = float(np.std(values[name]))
+        summary.append(row)
+
+    if output_csv is not None:
+        with open(output_csv, 'w', encoding='utf-8', newline='') as output:
+            writer = csv.DictWriter(output, fieldnames=list(summary[0]), delimiter=';')
+            writer.writeheader()
+            writer.writerows(summary)
+    return summary
+
+
+def print_results_summary(summary: t.List[dict]):
+    """Print a per-arm table of mean Dice / HD95 (one column per tissue)."""
+    labels = list(dict.fromkeys(row['LABEL'] for row in summary))
+    labels.sort(key=lambda label: SUMMARY_TISSUE_ORDER.index(label) if label in SUMMARY_TISSUE_ORDER else 99)
+    by_key = {(row['ARM'], row['LABEL']): row for row in summary}
+    arms = list(dict.fromkeys(row['ARM'] for row in summary))
+    width = max(len(arm) for arm in arms) + 2
+    print('{:{w}s}'.format('Mean Dice / HD95 per arm', w=width) + ''.join('{:>17s}'.format(label) for label in labels))
+    for arm in arms:
+        cells = []
+        for label in labels:
+            row = by_key.get((arm, label))
+            if row is None:
+                cells.append('{:>17s}'.format('-'))
+            elif 'HDRFDST_MEAN' in row:
+                cells.append('{:>17s}'.format('{:.4f} / {:.3f}'.format(row['DICE_MEAN'], row['HDRFDST_MEAN'])))
+            else:
+                cells.append('{:>17s}'.format('{:.4f}'.format(row['DICE_MEAN'])))
+        print('{:{w}s}'.format(arm, w=width) + ''.join(cells))

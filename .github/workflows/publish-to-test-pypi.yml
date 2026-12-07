@@ -1,6 +1,8 @@
 name: Publish Python 🐍 distribution 📦 to PyPI and TestPyPI
 
-on: push
+# Only run when started by hand (Actions tab -> Run workflow). On every push it tried to publish to
+# TestPyPI, which is not set up for this project, so every commit showed a failed check.
+on: workflow_dispatch
 
 jobs:
   build:

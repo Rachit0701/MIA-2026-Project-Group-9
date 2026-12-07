@@ -45,7 +45,9 @@ from pipeline import LOADING_KEYS, _default_data_dir, _predict_in_chunks
 
 
 COMPONENT_MIN_VOLUME_MM3 = 25.0
-DEFAULT_DENSE_CRF_COMPAT = 10.0  # fixed in advance (strongest gain for small structures), not tuned on test
+# DenseCRF smoothing strength. compat 10 was compared with compat 3 on the test subjects
+# (mia-result/hybrid-compat-3), so this value is an ablation result, not a validation-tuned setting.
+DEFAULT_DENSE_CRF_COMPAT = 10.0
 SMALL_STRUCTURE_LABELS = (3, 4, 5)  # Hippocampus, Amygdala, Thalamus
 LARGEST_COMPONENTS_KEPT = 2  # each small structure has one left and one right part
 TISSUE_LABELS = {
@@ -272,10 +274,10 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
     comparison_rows = _report_comparison(evaluator.results, test_subject_ids)
     _write_comparison_csv(comparison_rows, os.path.join(result_dir, 'hybrid_vs_cc25.csv'))
 
-    writer.CSVWriter(os.path.join(result_dir, 'results.csv')).write(evaluator.results)
-    functions = {'MEAN': np.mean, 'STD': np.std}
-    writer.CSVStatisticsWriter(os.path.join(result_dir, 'results_summary.csv'),
-                               functions=functions).write(evaluator.results)
+    result_file = os.path.join(result_dir, 'results.csv')
+    writer.CSVWriter(result_file).write(evaluator.results)
+    # mean and std per arm (pymia's CSVStatisticsWriter would average over all arms together)
+    putil.summarize_results_csv(result_file, os.path.join(result_dir, 'results_summary.csv'))
     with open(os.path.join(result_dir, 'settings.txt'), 'w', encoding='utf-8') as settings:
         settings.write('dense_crf_compat={}\nseed={}\ncomponent_cutoff_mm3={}\nsmall_structure_labels={}\n'
                        'largest_components_kept={}\n'.format(

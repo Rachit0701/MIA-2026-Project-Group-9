@@ -135,7 +135,8 @@ the first seed:
 .\.venv\Scripts\python.exe run_hybrid_seeds.py --seeds 1 2 3 --save_images --result_dir mia-result\hybrid-final
 ```
 
-This writes `hybrid_vs_cc25_all_seeds.csv` (every seed) and
+Every run writes `results.csv` (one row per subject, arm and tissue) and
+`results_summary.csv` (mean and std per arm and tissue). This writes `hybrid_vs_cc25_all_seeds.csv` (every seed) and
 `hybrid_seed_summary.csv` (mean ± std over seeds) in the result directory.
 `--summary_only` rebuilds both files from existing seed folders. Use a new
 `--result_dir` whenever the arms change. Presentation figures (slice overlays,
@@ -144,6 +145,14 @@ an amygdala error map and per-tissue box plots) are written to
 
 ```powershell
 .\.venv\Scripts\python.exe plot_hybrid_figures.py --result_dir mia-result\hybrid-final
+```
+
+Result folders written before 7 Dec 2026 contained a `results_summary.csv` that
+averaged over all arms together. `summarize_results.py` rewrites such files as
+per-arm summaries (it was run once on all folders in `mia-result`):
+
+```powershell
+.\.venv\Scripts\python.exe summarize_results.py
 ```
 
 ----

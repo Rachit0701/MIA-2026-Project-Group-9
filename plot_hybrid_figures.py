@@ -158,7 +158,9 @@ def error_figure(image_dir: str, subject: str, tissue: str, output_path: str, sl
     box = _crop_box(gt[slice_index], pad=12) or (0, t1_slice.shape[0], 0, t1_slice.shape[1])
     r0, r1, c0, c1 = box
 
-    figure, axes = plt.subplots(1, len(ERROR_ARMS), figsize=(5 * len(ERROR_ARMS), 5.4))
+    panel_width = 5.0
+    panel_height = panel_width * (r1 - r0) * aspect / max(c1 - c0, 1)  # follow the crop's shape
+    figure, axes = plt.subplots(1, len(ERROR_ARMS), figsize=(panel_width * len(ERROR_ARMS), panel_height + 1.9))
     for axis, (title, _), prediction in zip(np.atleast_1d(axes), ERROR_ARMS, predictions):
         truth, predicted = gt[slice_index][r0:r1, c0:c1], prediction[slice_index][r0:r1, c0:c1]
         error = np.zeros(truth.shape, dtype=np.uint8)
@@ -178,7 +180,7 @@ def error_figure(image_dir: str, subject: str, tissue: str, output_path: str, sl
     figure.legend(handles=handles, loc='lower center', ncol=len(handles), frameon=False, fontsize=10)
     figure.suptitle('{} errors, subject {}, axial slice {}'.format(tissue, subject, slice_index),
                     fontsize=13, color=TEXT)
-    figure.tight_layout(rect=(0, 0.07, 1, 0.94))
+    figure.tight_layout(rect=(0, 0.45 / (panel_height + 1.9), 1, 1 - 0.45 / (panel_height + 1.9)))
     figure.savefig(output_path, dpi=200)
     plt.close(figure)
 

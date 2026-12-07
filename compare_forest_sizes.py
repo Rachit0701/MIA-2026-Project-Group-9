@@ -132,11 +132,11 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
     print('\nSubject-wise results...')
     writer.ConsoleWriter().write(evaluator.results)
 
+    # mean and std per arm (pymia's CSVStatisticsWriter would average over all arms together)
     result_summary_file = os.path.join(result_dir, 'results_summary.csv')
-    functions = {'MEAN': np.mean, 'STD': np.std}
-    writer.CSVStatisticsWriter(result_summary_file, functions=functions).write(evaluator.results)
-    print('\nAggregated statistic results...')
-    writer.ConsoleStatisticsWriter(functions=functions).write(evaluator.results)
+    summary = putil.summarize_results_csv(result_file, result_summary_file)
+    print('\nAggregated results per arm (mean over test subjects)...')
+    putil.print_results_summary(summary)
     print('Results written to {}'.format(result_dir))
 
 
