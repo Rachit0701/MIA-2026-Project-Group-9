@@ -9,11 +9,19 @@ All arms use the same trained forest and the same test subjects, so the comparis
 
     -PP            simplified CRF (the pipeline's baseline)
     -PP-CC25       baseline + remove components < 25 mm^3 (the single common threshold)
+    -PP-CC25-L2    baseline-CC25 + keep only the 2 largest blobs of each small structure
+                   (control arm: shows how much of the gain comes from the 2-largest step alone)
     -DenseCRF      pydensecrf on the forest probabilities (for reference)
     -Hybrid        DenseCRF for small structures only, baseline elsewhere
     -Hybrid-CC25   hybrid + remove components < 25 mm^3
     -Hybrid-CC25-L2       hybrid-CC25 + keep only the 2 largest blobs of each small structure
     -Hybrid-CC25-L2-Fill  hybrid-CC25-L2 + fill holes inside each small structure
+
+Every candidate is compared with -PP-CC25. In addition, -Hybrid-CC25-L2 is compared directly with
+the control arm -PP-CC25-L2, which isolates the effect of DenseCRF.
+
+With --save_images, every segmentation is saved as .mha, together with the pre-processed T1w image
+and the ground truth (<id>_T1w.mha, <id>_GT.mha) so that figures can be drawn (plot_hybrid_figures.py).
 
 This script does not change pipeline.py or any module; it only reuses their functions.
 """
@@ -50,6 +58,7 @@ TISSUE_LABELS = {
 ARM_SUFFIXES = {
     'baseline (simplified CRF)': '-PP',
     'baseline + 25 mm3 cutoff': '-PP-CC25',
+    'baseline + CC25 + 2 largest': '-PP-CC25-L2',
     'DenseCRF': '-DenseCRF',
     'hybrid': '-Hybrid',
     'hybrid + 25 mm3 cutoff': '-Hybrid-CC25',
@@ -57,7 +66,12 @@ ARM_SUFFIXES = {
     'hybrid + CC25 + 2L + fill': '-Hybrid-CC25-L2-Fill',
 }
 REFERENCE_ARM = 'baseline + 25 mm3 cutoff'
-CANDIDATE_ARMS = ('hybrid', 'hybrid + 25 mm3 cutoff', 'hybrid + CC25 + 2 largest', 'hybrid + CC25 + 2L + fill')
+CANDIDATE_ARMS = ('baseline + CC25 + 2 largest', 'hybrid', 'hybrid + 25 mm3 cutoff',
+                  'hybrid + CC25 + 2 largest', 'hybrid + CC25 + 2L + fill')
+# (candidate, reference) pairs that get a paired comparison
+COMPARISONS = tuple((candidate, REFERENCE_ARM) for candidate in CANDIDATE_ARMS) + (
+    ('hybrid + CC25 + 2 largest', 'baseline + CC25 + 2 largest'),  # effect of DenseCRF alone
+)
 
 
 def merge_small_structures(baseline: sitk.Image, dense_crf: sitk.Image,
@@ -217,6 +231,7 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
 
         baseline = postp.simple_crf_segmentation(probability_image, prediction_image)
         baseline_cc25 = postp.remove_small_components(baseline, min_volume_mm3=COMPONENT_MIN_VOLUME_MM3)
+        baseline_cc25_l2 = keep_largest_components(baseline_cc25)
 
         start_time = timeit.default_timer()
         dense_crf = postp.DenseCRF().execute(
@@ -234,6 +249,7 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
         outputs = {
             '-PP': baseline,
             '-PP-CC25': baseline_cc25,
+            '-PP-CC25-L2': baseline_cc25_l2,
             '-DenseCRF': dense_crf,
             '-Hybrid': hybrid,
             '-Hybrid-CC25': hybrid_cc25,
@@ -244,8 +260,12 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
             evaluator.evaluate(segmentation, ground_truth, image.id_ + suffix)
             if save_images:
                 sitk.WriteImage(segmentation, os.path.join(result_dir, image.id_ + '_SEG' + suffix + '.mha'), True)
+        if save_images:  # the image and ground truth in the same (registered) space, for figures
+            sitk.WriteImage(image.images[structure.BrainImageTypes.T1w],
+                            os.path.join(result_dir, image.id_ + '_T1w.mha'), True)
+            sitk.WriteImage(ground_truth, os.path.join(result_dir, image.id_ + '_GT.mha'), True)
 
-        del outputs, baseline, baseline_cc25, dense_crf, hybrid, hybrid_cc25
+        del outputs, baseline, baseline_cc25, baseline_cc25_l2, dense_crf, hybrid, hybrid_cc25
         del hybrid_cc25_l2, hybrid_cc25_l2_fill
         del prediction_image, probability_image, image
 
@@ -284,21 +304,21 @@ def _report_comparison(results, subject_ids):
         return collected
 
     print('\nMean per arm (Dice / HD95 in mm), {} test subjects'.format(len(subject_ids)))
-    header = '{:12s}'.format('Tissue') + ''.join('{:>27s}'.format(arm) for arm in ARM_SUFFIXES)
+    header = '{:12s}'.format('Tissue') + ''.join('{:>29s}'.format(arm) for arm in ARM_SUFFIXES)
     print(header)
     for label in TISSUE_LABELS.values():
         line = '{:12s}'.format(label)
         for arm in ARM_SUFFIXES:
-            line += '{:>27s}'.format('{:.4f} / {:.3f}'.format(
+            line += '{:>29s}'.format('{:.4f} / {:.3f}'.format(
                 np.mean(values(arm, label, 'DICE')), np.mean(values(arm, label, 'HDRFDST'))))
         print(line)
 
     rows = []
-    for candidate in CANDIDATE_ARMS:
-        print('\n{} vs {} (paired; better = higher Dice, lower HD95)'.format(candidate, REFERENCE_ARM))
+    for candidate, reference in COMPARISONS:
+        print('\n{} vs {} (paired; better = higher Dice, lower HD95)'.format(candidate, reference))
         for label in TISSUE_LABELS.values():
             for metric in ('DICE', 'HDRFDST'):
-                summary = paired_summary(values(REFERENCE_ARM, label, metric),
+                summary = paired_summary(values(reference, label, metric),
                                          values(candidate, label, metric))
                 better, worse = ((summary['higher'], summary['lower']) if metric == 'DICE'
                                  else (summary['lower'], summary['higher']))
@@ -308,7 +328,7 @@ def _report_comparison(results, subject_ids):
                           summary['reference_mean'], summary['candidate_mean'], summary['mean_difference'],
                           better, worse, summary['equal'],
                           'n/a' if np.isnan(summary['wilcoxon_p']) else '{:.3f}'.format(summary['wilcoxon_p'])))
-                rows.append(dict(summary, candidate=candidate, reference=REFERENCE_ARM, label=label,
+                rows.append(dict(summary, candidate=candidate, reference=reference, label=label,
                                  metric=metric, better=better, worse=worse))
     print('\nNote: with 10 subjects, p < 0.05 needs a consistent difference in most subjects.')
     return rows
@@ -343,7 +363,8 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=42,
                         help='Seed for the training-voxel sampling (default 42).')
     parser.add_argument('--save_images', action='store_true',
-                        help='Also save every segmentation as .mha (about 5 files per subject).')
+                        help='Also save every segmentation, the T1w image and the ground truth as .mha '
+                             '(10 files per subject).')
     args = parser.parse_args()
     main(args.result_dir, args.data_atlas_dir, args.data_train_dir, args.data_test_dir,
          args.compat, args.seed, args.save_images)

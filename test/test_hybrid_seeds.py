@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from run_hybrid_seeds import collect_runs, latest_run_dir
+from run_hybrid_seeds import collect_runs, latest_run_dir, write_summary
 
 
 def _write_run(folder, mean_difference):
@@ -35,6 +35,24 @@ class HybridSeedsTests(unittest.TestCase):
                 written = list(csv.DictReader(source, delimiter=';'))
             self.assertEqual([row['seed'] for row in written], ['1', '2'])
             self.assertEqual([row['mean_difference'] for row in written], ['-1.5', '-2.0'])
+
+
+    def test_summary_has_mean_std_and_keeps_references_apart(self):
+        def row(seed, reference, change):
+            return {'seed': seed, 'candidate': 'hybrid', 'reference': reference, 'label': 'Thalamus',
+                    'metric': 'HDRFDST', 'reference_mean': '10.0', 'candidate_mean': str(10.0 + change),
+                    'mean_difference': str(change)}
+
+        rows = [row(1, 'cc25', -1.0), row(2, 'cc25', -3.0), row(1, 'cc25-l2', 0.5)]
+        with tempfile.TemporaryDirectory() as root:
+            summary = write_summary(rows, os.path.join(root, 'summary.csv'))
+
+        by_reference = {entry['reference']: entry for entry in summary}
+        self.assertEqual(len(summary), 2)
+        self.assertAlmostEqual(by_reference['cc25']['mean_change'], -2.0)
+        self.assertAlmostEqual(by_reference['cc25']['std_change'], 2 ** 0.5)
+        self.assertEqual(by_reference['cc25']['seeds_improved'], 2)
+        self.assertEqual(by_reference['cc25-l2']['seeds'], 1)
 
 
 if __name__ == '__main__':

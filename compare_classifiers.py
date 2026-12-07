@@ -18,6 +18,7 @@ from pipeline import LOADING_KEYS, _default_data_dir, _predict_in_chunks
 
 
 COMPONENT_MIN_VOLUME_MM3 = 25.0
+TRAINING_SAMPLE_SEED = 42  # seed for the random training-voxel sampling
 TISSUE_LABELS = {
     1: 'WhiteMatter',
     2: 'GreyMatter',
@@ -33,6 +34,9 @@ CLASSIFIER_SUFFIXES = {
 
 def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_dir: str):
     """Train and evaluate both classifiers with the same data and post-processing."""
+    # The training-voxel sampling (np.random.shuffle in mialab/filtering/feature_extraction.py) uses
+    # NumPy's global random generator. Seed it so that repeated runs give identical results.
+    np.random.seed(TRAINING_SAMPLE_SEED)
     putil.load_atlas_images(data_atlas_dir)
     pre_process_params = {
         'skullstrip_pre': True,

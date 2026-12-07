@@ -72,8 +72,12 @@ and writes `*_SEG-PP-components-tissue-specific.mha` outputs.
 
 The separate DenseCRF comparison arm runs only when `pydensecrf` is installed;
 otherwise the pipeline reports it as unavailable instead of substituting the
-simplified CRF. To limit peak memory, test subjects are processed one at a time
-and forest predictions are computed in chunks.
+simplified CRF. Its smoothing strength (`compat` 3, 5 or 10) is selected on the
+validation split with the same gate and saved in `tissue_component_cutoffs.json`.
+On Windows, install pydensecrf with
+`conda install -c conda-forge pydensecrf`. To limit peak memory, test subjects
+are processed one at a time and forest predictions are computed in chunks. The
+training-voxel sampling is seeded (42), so repeated runs give identical results.
 
 To compare Random Forest with ExtraTrees using the same training data and
 simplified-CRF plus 25 mm³ component-removal post-processing, run:
@@ -105,5 +109,41 @@ and identical preprocessing and post-processing, run:
 This comparison fixes the training-sample shuffle seed at 42 and writes
 per-subject metrics and model-specific summary files under
 `mia-result\forest-depth-comparison`.
+
+### Hybrid DenseCRF post-processing
+
+`compare_hybrid_crf.py` trains one forest and compares these post-processing
+arms on the same test subjects (paired Wilcoxon tests against the baseline +
+25 mm³ cutoff):
+
+| Arm | Suffix |
+|---|---|
+| simplified CRF (baseline) | `-PP` |
+| baseline + 25 mm³ cutoff (reference) | `-PP-CC25` |
+| baseline + 25 mm³ cutoff + 2 largest blobs (control) | `-PP-CC25-L2` |
+| plain DenseCRF | `-DenseCRF` |
+| hybrid: DenseCRF only for hippocampus, amygdala and thalamus | `-Hybrid` |
+| hybrid + 25 mm³ cutoff | `-Hybrid-CC25` |
+| hybrid + 25 mm³ cutoff + 2 largest blobs (final method) | `-Hybrid-CC25-L2` |
+| hybrid + 25 mm³ cutoff + 2 largest blobs + hole filling | `-Hybrid-CC25-L2-Fill` |
+
+The final method is also compared directly with the control arm, which isolates
+the effect of DenseCRF. To run several seeds, combine them, and save images for
+the first seed:
+
+```powershell
+.\.venv\Scripts\python.exe run_hybrid_seeds.py --seeds 1 2 3 --save_images --result_dir mia-result\hybrid-final
+```
+
+This writes `hybrid_vs_cc25_all_seeds.csv` (every seed) and
+`hybrid_seed_summary.csv` (mean ± std over seeds) in the result directory.
+`--summary_only` rebuilds both files from existing seed folders. Use a new
+`--result_dir` whenever the arms change. Presentation figures (slice overlays,
+an amygdala error map and per-tissue box plots) are written to
+`<result_dir>\figures` by:
+
+```powershell
+.\.venv\Scripts\python.exe plot_hybrid_figures.py --result_dir mia-result\hybrid-final
+```
 
 ----

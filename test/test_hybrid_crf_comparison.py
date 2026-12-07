@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 import SimpleITK as sitk
 
-from compare_hybrid_crf import fill_holes, keep_largest_components, merge_small_structures, paired_summary
+from compare_hybrid_crf import (ARM_SUFFIXES, COMPARISONS, fill_holes, keep_largest_components,
+                                merge_small_structures, paired_summary)
 
 
 def _image(array):
@@ -71,6 +72,16 @@ class FillHolesTests(unittest.TestCase):
         array[1, 1, 1] = 0
         result = sitk.GetArrayFromImage(fill_holes(_image(np.pad(array, 1))))
         self.assertEqual(result[2, 2, 2], 0)
+
+
+class ComparisonSetupTests(unittest.TestCase):
+    def test_every_compared_arm_exists(self):
+        for candidate, reference in COMPARISONS:
+            self.assertIn(candidate, ARM_SUFFIXES)
+            self.assertIn(reference, ARM_SUFFIXES)
+
+    def test_dense_crf_effect_is_isolated_by_the_control_arm(self):
+        self.assertIn(('hybrid + CC25 + 2 largest', 'baseline + CC25 + 2 largest'), COMPARISONS)
 
 
 class PairedSummaryTests(unittest.TestCase):

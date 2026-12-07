@@ -37,6 +37,7 @@ LOADING_KEYS = [structure.BrainImageTypes.T1w,
                 structure.BrainImageTypes.RegistrationTransform]  # the list of data we will load
 
 PREDICTION_CHUNK_SIZE = 250_000
+TRAINING_SAMPLE_SEED = 42  # seed for the random training-voxel sampling
 COMPONENT_MIN_VOLUME_MM3 = 25.0
 COMPONENT_CANDIDATE_VOLUMES_MM3 = (0.0, 10.0, 25.0, 50.0)
 DENSE_CRF_COMPAT_CANDIDATES = (3.0, 5.0, 10.0)  # DenseCRF smoothing strengths tried on the validation split
@@ -64,6 +65,10 @@ def main(result_dir: str, data_atlas_dir: str, data_train_dir: str, data_test_di
         - Post-processing of the segmentation
         - Evaluation of the segmentation
     """
+
+    # The training-voxel sampling (np.random.shuffle in mialab/filtering/feature_extraction.py) uses
+    # NumPy's global random generator. Seed it so that repeated runs give identical results.
+    np.random.seed(TRAINING_SAMPLE_SEED)
 
     # load atlas images
     putil.load_atlas_images(data_atlas_dir)
